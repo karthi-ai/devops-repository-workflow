@@ -1,0 +1,31 @@
+name: Deployment Report CI/CD
+
+on:
+  push:
+    branches:
+      - main
+      - feature/data-validation
+
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  deployment-report:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run deployment report
+        shell: pwsh
+        run: ./deployment-report.ps1
+
+      - name: Upload deployment reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-reports
+          path: |
+            deployment-summary.txt
+            slow-jobs-report.csv
