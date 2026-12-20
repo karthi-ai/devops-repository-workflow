@@ -62,7 +62,7 @@ jobs:
               [string]$ExpectedMessage
             )
 
-            $output = & pwsh -NoProfile -File $testScript 2>&1
+            $output = & powershell -NoProfile -File $testScript 2>&1
             $exitCode = $LASTEXITCODE
             $message = $output | Out-String
 
@@ -96,6 +96,7 @@ jobs:
             -TestName "Invalid duration test" `
             -ExpectedMessage "Invalid duration_seconds for run_id: RUN-0001"
 
+      # Upload generated reports
       - name: Upload deployment reports
         uses: actions/upload-artifact@v4
         with:
