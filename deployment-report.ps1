@@ -1,7 +1,9 @@
 
 # Deployment Report Automation
+$scriptDirectory = $PSScriptRoot
+$dataPath = Join-Path $scriptDirectory "data\working\practice-data.csv"
 
-$data = Import-Csv "$HOME\Downloads\practice-data.csv"
+$data = Import-Csv $dataPath
 
 $totalJobs = $data.Count
 
