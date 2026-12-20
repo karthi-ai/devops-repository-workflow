@@ -1,3 +1,4 @@
+
 name: Deployment Report CI/CD
 
 on:
@@ -18,9 +19,82 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Run deployment report
+      # TEST 1: Normal input
+      - name: Test normal input
         shell: pwsh
-        run: ./deployment-report.ps1
+        run: |
+          ./deployment-report.ps1
+
+          $summary = Get-Content "./deployment-summary.txt" -Raw
+
+          $expected = @(
+            "Total Jobs: 24",
+            "Pending Jobs: 6",
+            "Slow Jobs: 10",
+            "Average Duration: 58.25 seconds"
+          )
+
+          foreach ($item in $expected) {
+            if ($summary -notmatch [regex]::Escape($item)) {
+              throw "Normal input test failed: $item not found."
+            }
+          }
+
+          Write-Host "Normal input test passed!"
+
+      # TEST 2 and TEST 3: Negative input scenarios
+      - name: Test missing and invalid input
+        shell: pwsh
+        run: |
+          $testRoot = Join-Path $env:RUNNER_TEMP "deployment-validation"
+          $testDataDir = Join-Path $testRoot "data\working"
+          $testCsv = Join-Path $testDataDir "practice-data.csv"
+          $testScript = Join-Path $testRoot "deployment-report.ps1"
+          $sourceCsv = "./data/working/practice-data.csv"
+
+          New-Item -ItemType Directory -Path $testDataDir -Force | Out-Null
+          Copy-Item "./deployment-report.ps1" $testScript
+          Copy-Item $sourceCsv $testCsv
+
+          function Test-ExpectedFailure {
+            param(
+              [string]$TestName,
+              [string]$ExpectedMessage
+            )
+
+            $output = & pwsh -NoProfile -File $testScript 2>&1
+            $exitCode = $LASTEXITCODE
+            $message = $output | Out-String
+
+            if ($exitCode -eq 0) {
+              throw "$TestName failed: script unexpectedly succeeded."
+            }
+
+            if ($message -notmatch [regex]::Escape($ExpectedMessage)) {
+              throw "$TestName failed: expected error message not found. $message"
+            }
+
+            Write-Host "$TestName passed!"
+          }
+
+          # TEST 2: Missing CSV
+          Remove-Item $testCsv
+
+          Test-ExpectedFailure `
+            -TestName "Missing input test" `
+            -ExpectedMessage "Input CSV file not found"
+
+          # Restore CSV for TEST 3
+          Copy-Item $sourceCsv $testCsv
+
+          # TEST 3: Invalid duration
+          $rows = Import-Csv $testCsv
+          $rows[0].duration_seconds = "invalid"
+          $rows | Export-Csv $testCsv -NoTypeInformation
+
+          Test-ExpectedFailure `
+            -TestName "Invalid duration test" `
+            -ExpectedMessage "Invalid duration_seconds for run_id: RUN-0001"
 
       - name: Upload deployment reports
         uses: actions/upload-artifact@v4
