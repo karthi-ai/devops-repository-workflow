@@ -23,11 +23,9 @@ jobs:
       - name: Test normal input
         shell: pwsh
         run: |
-          ./deployment-report.ps1
+          $ErrorActionPreference = "Stop"
 
-          if ($LASTEXITCODE -ne 0) {
-            throw "Normal input test failed: script returned a non-zero exit code."
-          }
+          & ./deployment-report.ps1
 
           $summary = Get-Content "./deployment-summary.txt" -Raw
 
@@ -50,6 +48,8 @@ jobs:
       - name: Test missing and invalid input
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
+
           $testRoot = Join-Path $env:RUNNER_TEMP "deployment-validation"
           $testDataDir = Join-Path $testRoot "data\working"
           $testCsv = Join-Path $testDataDir "practice-data.csv"
@@ -79,9 +79,6 @@ jobs:
             }
 
             Write-Host "$TestName passed!"
-
-            # Reset the expected child-process failure code
-            $global:LASTEXITCODE = 0
           }
 
           # TEST 2: Missing CSV
