@@ -25,6 +25,10 @@ jobs:
         run: |
           ./deployment-report.ps1
 
+          if ($LASTEXITCODE -ne 0) {
+            throw "Normal input test failed: script returned a non-zero exit code."
+          }
+
           $summary = Get-Content "./deployment-summary.txt" -Raw
 
           $expected = @(
@@ -75,6 +79,9 @@ jobs:
             }
 
             Write-Host "$TestName passed!"
+
+            # Reset the expected child-process failure code
+            $global:LASTEXITCODE = 0
           }
 
           # TEST 2: Missing CSV
@@ -84,10 +91,9 @@ jobs:
             -TestName "Missing input test" `
             -ExpectedMessage "Input CSV file not found"
 
-          # Restore CSV for TEST 3
+          # TEST 3: Invalid duration
           Copy-Item $sourceCsv $testCsv
 
-          # TEST 3: Invalid duration
           $rows = Import-Csv $testCsv
           $rows[0].duration_seconds = "invalid"
           $rows | Export-Csv $testCsv -NoTypeInformation
