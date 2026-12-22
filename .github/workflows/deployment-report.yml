@@ -1,0 +1,139 @@
+
+name: Deployment Report CI/CD
+
+on:
+  push:
+    branches:
+      - main
+      - feature/data-validation
+
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  deployment-report:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # TEST 1: Normal input
+      - name: Test normal input
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          & ./deployment-report.ps1
+
+          $summary = Get-Content "./deployment-summary.txt" -Raw
+
+          $expected = @(
+            "Total Jobs: 24",
+            "Pending Jobs: 6",
+            "Slow Jobs: 10",
+            "Average Duration: 58.25 seconds"
+          )
+
+          foreach ($item in $expected) {
+            if ($summary -notmatch [regex]::Escape($item)) {
+              throw "Normal input test failed: $item not found."
+            }
+          }
+
+          Write-Host "Normal input test passed!"
+
+      # TEST 2 and TEST 3: Negative input scenarios
+      - name: Test missing and invalid input
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $testRoot = Join-Path $env:RUNNER_TEMP "deployment-validation"
+          $testDataDir = Join-Path $testRoot "data\working"
+          $testCsv = Join-Path $testDataDir "practice-data.csv"
+          $testScript = Join-Path $testRoot "deployment-report.ps1"
+          $sourceCsv = "./data/working/practice-data.csv"
+
+          New-Item -ItemType Directory -Path $testDataDir -Force | Out-Null
+
+          Copy-Item "./deployment-report.ps1" $testScript
+          Copy-Item $sourceCsv $testCsv
+
+          function Test-ExpectedFailure {
+            param(
+              [string]$TestName,
+              [string]$ExpectedMessage
+            )
+
+            $stdoutFile = Join-Path $testRoot "stdout.txt"
+            $stderrFile = Join-Path $testRoot "stderr.txt"
+
+            Remove-Item $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
+
+            $process = Start-Process `
+              -FilePath "powershell.exe" `
+              -ArgumentList @("-NoProfile", "-File", "`"$testScript`"") `
+              -Wait `
+              -PassThru `
+              -NoNewWindow `
+              -RedirectStandardOutput $stdoutFile `
+              -RedirectStandardError $stderrFile
+
+            $exitCode = $process.ExitCode
+
+            $stdout = if (Test-Path $stdoutFile) {
+              Get-Content $stdoutFile -Raw
+            } else {
+              ""
+            }
+
+            $stderr = if (Test-Path $stderrFile) {
+              Get-Content $stderrFile -Raw
+            } else {
+              ""
+            }
+
+            $message = $stdout + "`n" + $stderr
+
+            if ($exitCode -eq 0) {
+              throw "$TestName failed: script unexpectedly succeeded."
+            }
+
+            if ($message -notmatch [regex]::Escape($ExpectedMessage)) {
+              throw "$TestName failed: expected error message not found. $message"
+            }
+
+            Write-Host "$TestName passed! Expected exit code: $exitCode"
+          }
+
+          # TEST 2: Missing CSV
+          Remove-Item $testCsv
+
+          Test-ExpectedFailure `
+            -TestName "Missing input test" `
+            -ExpectedMessage "Input CSV file not found"
+
+          # TEST 3: Invalid duration
+          Copy-Item $sourceCsv $testCsv
+
+          $rows = Import-Csv $testCsv
+          $rows[0].duration_seconds = "invalid"
+
+          $rows | Export-Csv $testCsv -NoTypeInformation
+
+          Test-ExpectedFailure `
+            -TestName "Invalid duration test" `
+            -ExpectedMessage "Invalid duration_seconds for run_id: RUN-0001"
+
+          Write-Host "All validation tests completed successfully!"
+
+      # Upload generated reports
+      - name: Upload deployment reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-reports
+          path: |
+            deployment-summary.txt
+            slow-jobs-report.csv
