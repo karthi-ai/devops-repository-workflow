@@ -57,6 +57,7 @@ jobs:
           $sourceCsv = "./data/working/practice-data.csv"
 
           New-Item -ItemType Directory -Path $testDataDir -Force | Out-Null
+
           Copy-Item "./deployment-report.ps1" $testScript
           Copy-Item $sourceCsv $testCsv
 
@@ -66,9 +67,35 @@ jobs:
               [string]$ExpectedMessage
             )
 
-            $output = & powershell -NoProfile -File $testScript 2>&1
-            $exitCode = $LASTEXITCODE
-            $message = $output | Out-String
+            $stdoutFile = Join-Path $testRoot "stdout.txt"
+            $stderrFile = Join-Path $testRoot "stderr.txt"
+
+            Remove-Item $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
+
+            $process = Start-Process `
+              -FilePath "powershell.exe" `
+              -ArgumentList @("-NoProfile", "-File", "`"$testScript`"") `
+              -Wait `
+              -PassThru `
+              -NoNewWindow `
+              -RedirectStandardOutput $stdoutFile `
+              -RedirectStandardError $stderrFile
+
+            $exitCode = $process.ExitCode
+
+            $stdout = if (Test-Path $stdoutFile) {
+              Get-Content $stdoutFile -Raw
+            } else {
+              ""
+            }
+
+            $stderr = if (Test-Path $stderrFile) {
+              Get-Content $stderrFile -Raw
+            } else {
+              ""
+            }
+
+            $message = $stdout + "`n" + $stderr
 
             if ($exitCode -eq 0) {
               throw "$TestName failed: script unexpectedly succeeded."
@@ -78,7 +105,7 @@ jobs:
               throw "$TestName failed: expected error message not found. $message"
             }
 
-            Write-Host "$TestName passed!"
+            Write-Host "$TestName passed! Expected exit code: $exitCode"
           }
 
           # TEST 2: Missing CSV
@@ -93,11 +120,14 @@ jobs:
 
           $rows = Import-Csv $testCsv
           $rows[0].duration_seconds = "invalid"
+
           $rows | Export-Csv $testCsv -NoTypeInformation
 
           Test-ExpectedFailure `
             -TestName "Invalid duration test" `
             -ExpectedMessage "Invalid duration_seconds for run_id: RUN-0001"
+
+          Write-Host "All validation tests completed successfully!"
 
       # Upload generated reports
       - name: Upload deployment reports
